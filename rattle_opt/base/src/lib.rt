@@ -1,0 +1,82 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Reference specification kernels for `tree-sitter-lua` external scanner state handling.
+
+ghost { from native.List use get_or };
+
+/// Serialize `(ending_char, level_count)` into `buf[0..2]`, returning 2.
+pub fn serialize_state_base(ending_char: u8, level_count: u8, buf: &mut [u8]) -> usize
+    requires { 2 ≤ length buf.old }
+    ensures {
+        (result ≡ 2)
+        × (length buf.new ≡ length buf.old)
+        × (get_or buf.new 0 0 ≡ ending_char)
+        × (get_or buf.new 1 0 ≡ level_count)
+    }
+{
+    buf[0] = ending_char;
+    buf[1] = level_count;
+    2
+}
+
+/// Deserialize `(ending_char, level_count)` from `buf`, unconditionally resetting
+/// any prior state before reading up to 2 bytes. Returns `ending_char + 256 * level_count`.
+pub fn deserialize_state_base(_prior: u16, buf: &[u8]) -> u16
+    ensures { result ≡ specs.deserialize_spec buf.now }
+{
+    let mut ending: u8 = 0;
+    let mut level: u8 = 0;
+    if buf.len() >= 1 {
+        ending = buf[0];
+    }
+    if buf.len() >= 2 {
+        level = buf[1];
+    }
+    (ending as u16) + ((level as u16) * 256)
+}
+
+/// Transition when opening a block string/comment with `level` equals signs.
+pub fn open_block_state_base(_prior: u16, level: u8) -> u16
+    ensures { result ≡ specs.open_block_spec level }
+{
+    (level as u16) * 256
+}
+
+/// Transition when opening a quoted string with delimiter `quote`.
+pub fn open_string_state_base(_prior: u16, quote: u8) -> u16
+    ensures { result ≡ specs.open_string_spec quote }
+{
+    quote as u16
+}
+
+/// Check whether a closing `]=...=]` matches the active block scanner state.
+pub fn block_end_matches_base(ending_char: u8, level_count: u8, seen_level: u8) -> u8
+    ensures { result ≡ cond (specs.block_end_match_spec ending_char level_count seen_level) 1 0 }
+{
+    if ending_char == 0 && level_count == seen_level {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_reset_and_roundtrip_base() {
+        // Prior stale state from unterminated '"' string (ending='"', level=3)
+        let stale: u16 = (b'"' as u16) | (3u16 << 8);
+        assert_eq!(deserialize_state_base(stale, &[]), 0);
+        assert_eq!(deserialize_state_base(stale, &[b'\'']), b'\'' as u16);
+
+        let mut buf = [0u8; 2];
+        assert_eq!(serialize_state_base(0, 5, &mut buf), 2);
+        assert_eq!(deserialize_state_base(stale, &buf), 5u16 << 8);
+        assert_eq!(open_block_state_base(stale, 2), 2u16 << 8);
+        assert_eq!(block_end_matches_base(0, 2, 2), 1);
+        assert_eq!(block_end_matches_base(b'"', 2, 2), 0);
+    }
+}

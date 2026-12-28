@@ -1,0 +1,28 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, List, cond, eqb, false, length, ltb, true, ◌&&◌, ◌≡◌
+from native.List use get_or
+
+-- Packed scanner state: ending_char + 256 * level_count (both in 0..255)
+abbrev pub pack_state : ℕ → ℕ → ℕ
+pack_state ending level = ending + 256 * level
+
+-- Contract for tree_sitter_lua_external_scanner_deserialize:
+-- Always resets prior state before reading up to 2 bytes from buffer.
+abbrev pub deserialize_spec : List ℕ → ℕ
+deserialize_spec buf =
+    cond (eqb (length buf) 0) 0
+    (cond (eqb (length buf) 1) (get_or buf 0 0)
+      (pack_state (get_or buf 0 0) (get_or buf 1 0)))
+
+-- Block start clears ending_char to 0 and records level_count = level
+abbrev pub open_block_spec : ℕ → ℕ
+open_block_spec level = pack_state 0 level
+
+-- String start records quote char as ending_char and clears level_count to 0
+abbrev pub open_string_spec : ℕ → ℕ
+open_string_spec quote = pack_state quote 0
+
+-- Block end matches iff scanner is in block mode (ending_char == 0) and level matches
+abbrev pub block_end_match_spec : ℕ → ℕ → ℕ → Bool
+block_end_match_spec ending level_count seen_level =
+    eqb ending 0 && eqb level_count seen_level

@@ -1,0 +1,78 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved state-codec kernels for `tree-sitter-lua`.
+
+ghost {
+    from Rattle.tree_sitter_lua_base.specs use
+        block_end_match_spec, deserialize_spec, open_block_spec, open_string_spec, pack_state
+};
+ghost { from native.List use get_or };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_serialize_base(ending: u8, level: u8, buf: &mut [u8]) -> usize
+    requires { 2 ≤ length buf.old }
+    ensures {
+        (result ≡ 2)
+        × (length buf.new ≡ length buf.old)
+        × (get_or buf.new 0 0 ≡ ending)
+        × (get_or buf.new 1 0 ≡ level)
+    }
+{
+    tree_sitter_lua_base::serialize_state_base(ending, level, buf)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_serialize_opt(ending: u8, level: u8, buf: &mut [u8]) -> usize
+    requires { 2 ≤ length buf.old }
+    ensures {
+        (result ≡ 2)
+        × (length buf.new ≡ length buf.old)
+        × (get_or buf.new 0 0 ≡ ending)
+        × (get_or buf.new 1 0 ≡ level)
+    }
+{
+    tree_sitter_lua_opt::serialize_state_opt(ending, level, buf)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_deserialize_base(prior: u16, buf: &[u8]) -> u16
+    ensures { result ≡ deserialize_spec buf.now }
+{
+    tree_sitter_lua_base::deserialize_state_base(prior, buf)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_deserialize_opt(prior: u16, buf: &[u8]) -> u16
+    ensures { result ≡ deserialize_spec buf.now }
+{
+    tree_sitter_lua_opt::deserialize_state_opt(prior, buf)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_open_block_base(prior: u16, level: u8) -> u16
+    ensures { result ≡ open_block_spec level }
+{
+    tree_sitter_lua_base::open_block_state_base(prior, level)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_open_block_opt(prior: u16, level: u8) -> u16
+    ensures { result ≡ open_block_spec level }
+{
+    tree_sitter_lua_opt::open_block_state_opt(prior, level)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_block_end_matches_base(ending: u8, level: u8, seen: u8) -> u8
+    ensures { result ≡ cond (block_end_match_spec ending level seen) 1 0 }
+{
+    tree_sitter_lua_base::block_end_matches_base(ending, level, seen)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ts_lua_rattle_block_end_matches_opt(packed: u16, seen: u8) -> u8
+    ensures { result ≡ cond (block_end_match_spec (packed % 256) (packed / 256) seen) 1 0 }
+{
+    tree_sitter_lua_opt::block_end_matches_opt(packed, seen)
+}

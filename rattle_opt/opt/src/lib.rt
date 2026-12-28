@@ -1,0 +1,97 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved compact state codec & round-trip invariant kernels for `tree-sitter-lua`.
+
+ghost {
+    from Rattle.tree_sitter_lua_base.specs use
+        block_end_match_spec, deserialize_spec, open_block_spec, open_string_spec, pack_state
+};
+ghost { from native.List use get_or };
+
+/// Compact serialize into `buf[0..2]`.
+pub fn serialize_state_opt(ending_char: u8, level_count: u8, buf: &mut [u8]) -> usize
+    requires { 2 ≤ length buf.old }
+    ensures {
+        (result ≡ 2)
+        × (length buf.new ≡ length buf.old)
+        × (get_or buf.new 0 0 ≡ ending_char)
+        × (get_or buf.new 1 0 ≡ level_count)
+    }
+{
+    buf[0] = ending_char;
+    buf[1] = level_count;
+    2
+}
+
+/// Compact branch-minimized deserialize with guaranteed reset on `len < 2`.
+pub fn deserialize_state_opt(_prior: u16, buf: &[u8]) -> u16
+    ensures { result ≡ deserialize_spec buf.now }
+{
+    match buf.len() {
+        0 => 0,
+        1 => buf[0] as u16,
+        _ => (buf[0] as u16) + ((buf[1] as u16) << 8),
+    }
+}
+
+/// End-to-end proved roundtrip: serializing `(ending_char, level_count)` and
+/// deserializing over any arbitrary `prior` state recovers `(ending_char, level_count)` exactly.
+pub fn roundtrip_state_opt(prior: u16, ending_char: u8, level_count: u8) -> u16
+    ensures { result ≡ pack_state ending_char level_count }
+{
+    let mut buf: [u8; 2] = [0, 0];
+    let _ = serialize_state_opt(ending_char, level_count, &mut buf);
+    deserialize_state_opt(prior, &buf)
+}
+
+/// Proved empty-buffer reset: deserializing an empty slice over any arbitrary `prior`
+/// state unconditionally produces the zero initial state `(0, 0)`.
+pub fn reset_on_empty_opt(prior: u16) -> u16
+    ensures { result ≡ 0 }
+{
+    let empty: [u8; 0] = [];
+    deserialize_state_opt(prior, &empty)
+}
+
+pub fn open_block_state_opt(_prior: u16, level: u8) -> u16
+    ensures { result ≡ open_block_spec level }
+{
+    (level as u16) << 8
+}
+
+pub fn open_string_state_opt(_prior: u16, quote: u8) -> u16
+    ensures { result ≡ open_string_spec quote }
+{
+    quote as u16
+}
+
+pub fn block_end_matches_opt(packed_state: u16, seen_level: u8) -> u8
+    ensures {
+        result ≡ cond (block_end_match_spec (packed_state % 256) (packed_state / 256) seen_level) 1 0
+    }
+{
+    if packed_state == ((seen_level as u16) << 8) {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_exhaustive_roundtrip_and_reset() {
+        let stale: u16 = (b'"' as u16) | (7u16 << 8);
+        assert_eq!(reset_on_empty_opt(stale), 0);
+        for e in [0u8, b'"', b'\'', 255] {
+            for l in [0u8, 1, 2, 10, 255] {
+                assert_eq!(roundtrip_state_opt(stale, e, l), (e as u16) + ((l as u16) * 256));
+            }
+        }
+        assert_eq!(block_end_matches_opt(open_block_state_opt(stale, 3), 3), 1);
+        assert_eq!(block_end_matches_opt(open_string_state_opt(stale, b'"'), 0), 0);
+    }
+}
