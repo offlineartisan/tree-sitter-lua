@@ -135,6 +135,7 @@ int main(void) {
   valid[1] = true; // BLOCK_COMMENT_CONTENT
   assert(tree_sitter_lua_external_scanner_scan(s2, &lex_s2.base, valid));
   memset(valid, 0, sizeof(valid));
+  lex_s2.pos = lex_s2.mark; lex_s2.base.lookahead = (unsigned char)lex_s2.input[lex_s2.pos];
   valid[2] = true; // BLOCK_COMMENT_END
   assert(tree_sitter_lua_external_scanner_scan(s2, &lex_s2.base, valid));
 
@@ -149,6 +150,7 @@ int main(void) {
   valid[1] = true;
   assert(tree_sitter_lua_external_scanner_scan(s1, &lex2.base, valid));
   memset(valid, 0, sizeof(valid));
+  lex2.pos = lex2.mark; lex2.base.lookahead = (unsigned char)lex2.input[lex2.pos];
   valid[2] = true;
   assert(tree_sitter_lua_external_scanner_scan(s1, &lex2.base, valid));
 
